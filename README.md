@@ -5,12 +5,9 @@
 [![Version](https://img.shields.io/github/v/tag/michaelkrisper/tv?sort=semver&label=version)](https://github.com/michaelkrisper/tv/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 26](https://img.shields.io/badge/node-26-339933?logo=node.js&logoColor=white)](.nvmrc)
-[![Live demo](https://img.shields.io/badge/demo-tv.krisperapps.de-2ea44f)](https://tv.krisperapps.de/)
 
 What is on right now, and what is on at 20:15 (prime time)? All TV channels of
 Germany and Austria at a glance, as a fast, installable web app.
-
-**Live demo: [tv.krisperapps.de](https://tv.krisperapps.de/)**
 
 The user interface is in German.
 
@@ -123,7 +120,7 @@ npm run test:e2e                  # browser tests against dist/
 check) and unit tests on every push and pull request to `main`.
 [`deploy.yml`](.github/workflows/deploy.yml) calls the same CI workflow first
 and only then builds, runs the browser tests, tells the server
-(<https://tv.krisperapps.de/>) to build the new version and checks the live
+to build the new version and checks the live
 site. If any step fails, the previous version stays online.
 Pull requests run the same checks without deploying. Every tested commit on
 `main` is tagged with the next patch version and only tagged commits are

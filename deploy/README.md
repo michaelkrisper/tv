@@ -48,7 +48,7 @@ systemctl enable --now tv-api.socket tv-api-deploy.path
 curl -s --unix-socket /run/tv-api.sock 'http://tv/api/start?ch=orf1' | head -c 200; echo
 install -m 644 tv.caddy /etc/caddy/sites/tv.caddy
 caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
-curl -sI --compressed 'https://tv.krisperapps.de/api/start?ch=orf1'
+curl -sI --compressed 'https://<domain>/api/start?ch=orf1'
 ```
 
 The last command must answer `200` with `content-encoding`, `etag` and
