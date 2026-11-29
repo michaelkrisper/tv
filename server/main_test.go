@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -347,17 +349,101 @@ func TestHTTP(t *testing.T) {
 	eq(t, built(body), int64(2000))
 }
 
-func TestCacheIsBounded(t *testing.T) {
+// Ids no channel has neither change the answer nor give it a place of its own
+// in the cache.
+func TestRouteKey(t *testing.T) {
+	s := testStore(t)
+	key := func(path, query string) string { return route(s, path, query, at(12, 0)).key }
+	eq(t, key("/api/start", "ch=orf1,nope,zzz,arte"), key("/api/start", "ch=arte,orf1"))
+	eq(t, key("/api/details", "ch=nope,orf1"), key("/api/details", "ch=orf1"))
+	eq(t, key("/api/start", "ch=nope"), key("/api/start", "ch=other"))
+	for _, other := range []string{key("/api/start", "ch=orf1"), key("/api/details", "ch=arte,orf1"), key("/api/day", "ch=orf1&date=2026-01-11")} {
+		if other == key("/api/start", "ch=arte,orf1") {
+			t.Fatal("different answers share a key: " + other)
+		}
+	}
+
 	now := at(12, 0)
-	file := fill(t, filepath.Join(t.TempDir(), "a.tsv"), 1000)
-	h := newHandler(file, "", func() int64 { return now })
-	for i := 0; i < maxCached+50; i++ {
+	h := newHandler(fill(t, filepath.Join(t.TempDir(), "a.tsv"), 1000), "", func() int64 { return now })
+	for i := 0; i < 50; i++ {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", fmt.Sprintf("/api/start?ch=c%d", i), nil))
+		h.ServeHTTP(rec, httptest.NewRequest("GET", fmt.Sprintf("/api/start?ch=orf1,c%d", i), nil))
 		eq(t, rec.Code, 200)
+	}
+	eq(t, h.lru.Len(), 1)
+}
+
+func testAnswer(key string, size int) answer {
+	return answer{status: 200, key: key, etag: "e", body: func() []byte { return make([]byte, size) }}
+}
+
+func TestCacheIsBounded(t *testing.T) {
+	h := newHandler("", "", nil)
+	for i := 0; i < maxCached+50; i++ {
+		h.bodyOf(context.Background(), testAnswer(fmt.Sprint(i), 10), "")
 	}
 	eq(t, h.lru.Len(), maxCached)
 	eq(t, len(h.byKey), maxCached)
+	eq(t, h.size, maxCached*10)
+
+	// By size too: large answers push older ones out before the count does.
+	big := maxCachedBytes / 4
+	for i := 0; i < 10; i++ {
+		h.bodyOf(context.Background(), testAnswer(fmt.Sprint("big", i), big), "")
+	}
+	eq(t, h.lru.Len(), 4)
+	eq(t, len(h.byKey), 4)
+	eq(t, h.size, 4*big)
+	// A newer answer under the same key replaces the old one.
+	a := testAnswer("big9", 5)
+	a.etag = "f"
+	h.bodyOf(context.Background(), a, "")
+	eq(t, h.lru.Len(), 4)
+	eq(t, h.size, 3*big+5)
+}
+
+// Only maxBuilds answers are built at once; a request whose client left does
+// not wait for a place.
+func TestBuildsAreLimited(t *testing.T) {
+	h := newHandler("", "", nil)
+	var mu sync.Mutex
+	running, most := 0, 0
+	started := make(chan struct{}, 3*maxBuilds)
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 3*maxBuilds; i++ {
+		a := answer{status: 200, key: fmt.Sprint(i), etag: "e", body: func() []byte {
+			mu.Lock()
+			running++
+			most = max(most, running)
+			mu.Unlock()
+			started <- struct{}{}
+			<-release
+			mu.Lock()
+			running--
+			mu.Unlock()
+			return []byte("x")
+		}}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, ok := h.bodyOf(context.Background(), a, ""); !ok {
+				t.Error("not built")
+			}
+		}()
+	}
+	for i := 0; i < maxBuilds; i++ {
+		<-started
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := h.bodyOf(gone, testAnswer("gone", 1), ""); ok {
+		t.Fatal("built without a free place")
+	}
+	close(release)
+	wg.Wait()
+	eq(t, most, maxBuilds)
+	eq(t, h.lru.Len(), 3*maxBuilds)
 }
 
 func TestNoData(t *testing.T) {
