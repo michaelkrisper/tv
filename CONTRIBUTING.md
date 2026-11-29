@@ -9,9 +9,6 @@
    (`Closes #<issue>`); a pull request without a ticket fails.
 4. CI runs on every pull request. When all checks are green, _Auto-merge_
    squash-merges it. Open the pull request as a draft while it is not ready.
-   Dependabot's updates of npm packages and of the Go module are the
-   exception: the server builds the app itself and runs their code, so they
-   are read and merged by hand (`gh pr merge --squash`).
 5. The merge closes the issue. `main` always holds the latest valid state
    (trunk-based development).
 
