@@ -112,6 +112,11 @@ npm run test:e2e                  # Playwright against dist/ (port 8081); build 
   blur; do not iterate on it without a real iPhone and Web Inspector.
 - iOS standalone mode reports a window short by the status bar (WebKit bug 301108);
   the bottom bar is positioned with `100vh` there. Keep that media query.
+- Feed data is untrusted: `imageUrl()` (`scripts/epg.mjs`) keeps only https image URLs, and
+  the page passes every data value through `esc()` where it builds HTML. The build puts a
+  Content-Security-Policy into the page (`csp()` in `scripts/build.mjs`, in place of
+  `<!-- csp -->`): inline scripts by hash, images and `fetch` only from the own server,
+  fairu and wsrv.nl. A new host or a script element with attributes needs the policy changed.
 - The epgshare01 feeds have no CORS headers, so all EPG processing must stay in the
   build, never in the browser.
 - Programme texts and images belong to their owners: never commit built data or

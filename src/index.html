@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<!-- csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -253,7 +254,10 @@ const IOS = OS === 'ios';
 const ANDROID = OS === 'android';
 const narrow = matchMedia('(max-width: 799px)');
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Everything from the programme data goes through esc() before it becomes HTML.
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// Inside url('...') of a style attribute: nothing that could end the string.
+const cssUrl = (u) => esc(u.replace(/['\\\n\r]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`));
 
 // Images load live: fairu resizes itself, everything else (TV Spielfilm
 // serves originals up to 6 MB) goes through the wsrv.nl resize service.
@@ -339,7 +343,7 @@ function genreChip(genre) {
 function channelMark(id) {
   const name = esc(names.get(id));
   const l = logos.get(id);
-  return l ? `<span class="lg ${l}"><img src="img/logo-${id}.webp" alt="${name}"></span>` : `<span class="badge">${name}</span>`;
+  return l ? `<span class="lg ${esc(l)}"><img src="img/logo-${esc(id)}.webp" alt="${name}"></span>` : `<span class="badge">${name}</span>`;
 }
 
 // ---- Programmes: one format for both views ------------------------------------
@@ -417,9 +421,9 @@ const nowItem = (id) => Promise.resolve(itemNow(list.sdate, id, list.sched[id] |
 const mins = (a, b) => Math.round((b - a) / 6e4);
 
 function rightText(it) {
-  if (view === NOW) return `noch <span class="rem">${Math.max(1, mins(Date.now(), it.e))}</span> Min · bis ${it.stop}`;
-  const since = it.start === '20:15' ? '' : `seit ${it.start} · `;
-  return `${since}${mins(it.s, it.e)} Min · bis ${it.stop}`;
+  if (view === NOW) return `noch <span class="rem">${Math.max(1, mins(Date.now(), it.e))}</span> Min · bis ${esc(it.stop)}`;
+  const since = it.start === '20:15' ? '' : `seit ${esc(it.start)} · `;
+  return `${since}${mins(it.s, it.e)} Min · bis ${esc(it.stop)}`;
 }
 
 const progressBar = (it) => `<span class="pg" data-s="${it.s}" data-e="${it.e}" hidden><i></i></span>`;
@@ -429,9 +433,9 @@ function rowHtml(id, it, i) {
   if (!it) return `<div class="row none"><div class="tw"><div class="th"></div>${mark}</div><div><span class="t">Keine Daten</span></div></div>`;
   const prio = i < 6 ? 'fetchpriority="high"' : 'loading="lazy"';
   const cors = it.live ? ' crossorigin="anonymous"' : '';
-  const th = it.th ? `<img class="th" src="${it.th}"${fbAttr(it.th, it.fb)} ${prio}${cors} decoding="async" width="320" height="180" alt="">` : '<div class="th"></div>';
+  const th = it.th ? `<img class="th" src="${esc(it.th)}"${fbAttr(it.th, it.fb)} ${prio}${cors} decoding="async" width="320" height="180" alt="">` : '<div class="th"></div>';
   const scrim = logos.get(id) === 'w' ? ' sc' : '';
-  return `<button class="row" data-id="${id}"><div class="tw${scrim}">${th}${mark}</div>${progressBar(it)}`
+  return `<button class="row" data-id="${esc(id)}"><div class="tw${scrim}">${th}${mark}</div>${progressBar(it)}`
     + `<div><span class="t">${esc(it.title)}</span><span class="m ml"><span>${it.genre ? genreChip(it.genre) : ''}</span><span class="tr">${rightText(it)}</span></span></div></button>`;
 }
 
@@ -602,9 +606,9 @@ function meta(it) {
   const bits = [];
   if (it.genre) bits.push(genreChip(it.genre));
   bits.push(`${mins(it.s, it.e)} Min`);
-  bits.push(`${it.start}–${it.stop}`);
-  if (it.year) bits.push(it.year);
-  if (it.rating) bits.push(`★ ${String(it.rating).replace('.', ',')}`);
+  bits.push(esc(`${it.start}–${it.stop}`));
+  if (it.year) bits.push(esc(it.year));
+  if (it.rating) bits.push(esc(`★ ${String(it.rating).replace('.', ',')}`));
   return bits.map((b) => `<span class="nw">${b}</span>`).join(' · ');
 }
 
@@ -622,8 +626,8 @@ async function openDetail(it, dir = 0) {
   const id = it.id;
   current = it;
   const cors = it.live ? ' crossorigin="anonymous"' : '';
-  const hero = it.hero ? `<img class="hero" src="${it.hero}"${fbAttr(it.hero, it.hfb)}${cors} alt="">` : '';
-  const bg = it.th ? ` style="background-image:url('${it.th}')"` : '';
+  const hero = it.hero ? `<img class="hero" src="${esc(it.hero)}"${fbAttr(it.hero, it.hfb)}${cors} alt="">` : '';
+  const bg = it.th ? ` style="background-image:url('${cssUrl(it.th)}')"` : '';
   // Always show the name as text too: some logos (e.g. ARD alpha) are unrecognisable.
   const mark = `<div class="chn">${logos.has(id) ? channelMark(id) : ''}<span class="ch">${esc(names.get(id))}</span></div>`;
   dlg.innerHTML = `${backBtn}<div class="hw${hero ? '' : ' no'}"${bg}>${hero}<div class="ht">${mark}<h2>${esc(it.title)}</h2><div class="m">${meta(it)}</div>${progressBar(it)}</div></div><div class="dt"><div id="dx"></div></div>`;
@@ -648,8 +652,8 @@ async function openDetail(it, dir = 0) {
   if (x.cast) body += `<h3>Besetzung</h3><ul class="cast">${x.cast.map((a) => `<li>${esc(a.n)}${a.r ? ` <small>${esc(a.r)}</small>` : ''}</li>`).join('')}</ul>`;
   if (x.dir) body += `<h3>Regie</h3><p>${x.dir.map(esc).join(', ')}</p>`;
   it.nextList = next;
-  const small = (n) => (n.sm ? `<img class="nt" src="${n.sm}"${fbAttr(n.sm, n.fb)} loading="lazy" decoding="async" alt="">` : '<span class="nt"></span>');
-  if (it.nextList.length) body += `<h3>Danach</h3><ul class="next">${it.nextList.map((n, k) => `<li data-k="${k}"><b>${n.start}</b>${small(n)}<span>${esc(n.title)}</span><i class="chev"></i></li>`).join('')}</ul>`;
+  const small = (n) => (n.sm ? `<img class="nt" src="${esc(n.sm)}"${fbAttr(n.sm, n.fb)} loading="lazy" decoding="async" alt="">` : '<span class="nt"></span>');
+  if (it.nextList.length) body += `<h3>Danach</h3><ul class="next">${it.nextList.map((n, k) => `<li data-k="${k}"><b>${esc(n.start)}</b>${small(n)}<span>${esc(n.title)}</span><i class="chev"></i></li>`).join('')}</ul>`;
   dx.innerHTML = body;
 }
 
@@ -812,10 +816,10 @@ $('#top').addEventListener('input', (e) => {
 // ---- Channel selection -----------------------------------------------------
 const set = $('#settings');
 const handleSvg = '<svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg>';
-const smallMark = (id) => logos.has(id) ? `<span class="lg ${logos.get(id)}"><img src="img/logo-${id}.webp" alt="" loading="lazy"></span>` : '<span class="lg no"></span>';
+const smallMark = (id) => logos.has(id) ? `<span class="lg ${esc(logos.get(id))}"><img src="img/logo-${esc(id)}.webp" alt="" loading="lazy"></span>` : '<span class="lg no"></span>';
 function renderSettings() {
   $('#mine').innerHTML = myChannels().map((id) =>
-    `<li data-id="${id}">${smallMark(id)}<span>${esc(names.get(id))}</span><button class="icon rm" aria-label="Entfernen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="icon handle" aria-label="Verschieben">${handleSvg}</button></li>`).join('');
+    `<li data-id="${esc(id)}">${smallMark(id)}<span>${esc(names.get(id))}</span><button class="icon rm" aria-label="Entfernen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="icon handle" aria-label="Verschieben">${handleSvg}</button></li>`).join('');
   renderOthers();
 }
 function renderOthers() {
@@ -823,7 +827,7 @@ function renderOthers() {
   const taken = new Set(mine);
   $('#others').innerHTML = list.channels
     .filter(([id, n]) => !taken.has(id) && (!q || n.toLowerCase().includes(q)))
-    .map(([id, n]) => `<li data-id="${id}">${smallMark(id)}<span>${esc(n)}</span></li>`).join('');
+    .map(([id, n]) => `<li data-id="${esc(id)}">${smallMark(id)}<span>${esc(n)}</span></li>`).join('');
 }
 $('#gear').addEventListener('click', () => {
   if (!list) return;

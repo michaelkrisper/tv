@@ -4,6 +4,7 @@ import {
   decode,
   enrich,
   hhmm,
+  imageUrl,
   isoDate,
   isReal,
   parseBody,
@@ -185,4 +186,30 @@ test('programmes yields every entry with a decoded channel id', () => {
 test('parseBody treats a non-numeric IMDb rating as missing', () => {
   const b = parseBody('<title>x</title><rating system="IMDB"><value>N/A</value></rating>');
   assert.equal(b.rating, null);
+});
+
+test('imageUrl: only https URLs, normalised', () => {
+  assert.equal(imageUrl('https://img.example.de/a/b.jpg?w=1'), 'https://img.example.de/a/b.jpg?w=1');
+  assert.equal(imageUrl('http://img.example.de/a.jpg'), 'https://img.example.de/a.jpg');
+  assert.equal(imageUrl('https://files.fairu.app/x/Bild 1.jpg'), 'https://files.fairu.app/x/Bild%201.jpg');
+  for (const bad of [
+    '',
+    'x.jpg',
+    '//img.example.de/a.jpg',
+    'javascript:alert(1)',
+    'data:image/png;base64,AA',
+    'ftp://a/b.jpg',
+    'https://u:p@img.example.de/a.jpg',
+    'https://a b/c.jpg',
+  ]) {
+    assert.equal(imageUrl(bad), '', bad);
+  }
+  const quoted = imageUrl('https://img.example.de/a.jpg" onerror="alert(1)');
+  assert.doesNotMatch(quoted, /["'<> \\`]/);
+  assert.doesNotMatch(imageUrl("https://img.example.de/a'b.jpg?c='d'#<e>`\\"), /["'<> \\`]/);
+  const b = parseBody(
+    '<title>T</title><icon src="https://img.example.de/a.jpg&quot; onerror=&quot;alert(1)" />',
+  );
+  assert.doesNotMatch(b.img, /["' ]/);
+  assert.equal(parseBody('<title>T</title><icon src="javascript:alert(1)" />').img, '');
 });
