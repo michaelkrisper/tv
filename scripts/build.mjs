@@ -429,6 +429,29 @@ async function write(channels, days, built) {
   data.close();
 }
 
+// The page's Content-Security-Policy, as a meta element so it holds for every
+// way the page is served (API service, Caddy's fallback, the worker's cache).
+// Scripts: only the page's own inline ones, by hash. Images and the idle
+// prefetch: the own server and the two resize services (live() in the page).
+function csp(html) {
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+    (m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`,
+  );
+  const live = "'self' https://files.fairu.app https://wsrv.nl";
+  const policy = [
+    "default-src 'none'",
+    `script-src ${scripts.join(' ')}`,
+    "style-src 'unsafe-inline'",
+    `img-src ${live}`,
+    `connect-src ${live}`,
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ];
+  return `<meta http-equiv="Content-Security-Policy" content="${policy.join('; ')}">`;
+}
+
 const SHELL = ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
 
 // The shell (page, worker, icons) only depends on the code and
@@ -451,7 +474,9 @@ async function shell() {
   // refetch the whole shell after every data build.
   const hash = createHash('sha1');
   // Same version tag the deploy gives this commit; local builds show "dev".
-  const html = (await readFile(join(ROOT, 'src', 'index.html'), 'utf8')).replace('<!-- version -->', version);
+  const src = (await readFile(join(ROOT, 'src', 'index.html'), 'utf8')).replace('<!-- version -->', version);
+  if (!src.includes('<!-- csp -->')) throw new Error('src/index.html: <!-- csp --> is missing');
+  const html = src.replace('<!-- csp -->', csp(src));
   await writeFile(join(DIST, 'index.html'), html);
   hash.update(html);
   for (const f of SHELL) {

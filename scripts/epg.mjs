@@ -71,6 +71,15 @@ export function thumbName(src) {
   return name && name.length <= 150 ? `${name}.webp` : '';
 }
 
+// The feeds are third-party data and the app puts image addresses into its
+// HTML: only a plain https URL is kept, in its normalised form (quotes, angle
+// brackets and spaces come out percent-encoded), anything else is no image.
+export function imageUrl(s) {
+  const u = URL.parse(s.replace(/^http:\/\//i, 'https://'));
+  if (u?.protocol !== 'https:' || u.username || u.password) return '';
+  return u.href.replace(/['\\`]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 export function slug(name) {
   return name
     .toLowerCase()
@@ -131,7 +140,7 @@ export function parseBody(body) {
     actors,
     country: one(body, 'country'),
     episode: one(body, 'episode-num'),
-    img: icon ? decode(icon[1]).replace(/^http:\/\//, 'https://') : '',
+    img: icon ? imageUrl(decode(icon[1])) : '',
     rating: rating ? Number.parseFloat(rating[1]) || null : null,
   };
 }

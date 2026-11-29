@@ -6,6 +6,10 @@ let errors;
 test.beforeEach(({ page }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Anything the page's Content-Security-Policy refuses counts as an error.
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy')) errors.push(m.text());
+  });
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
@@ -53,6 +57,24 @@ test.describe('App', () => {
       await expect(tab(page, i)).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('#list .row[data-id]').first()).toBeVisible();
     }
+  });
+
+  test('the page has a policy that only allows its own scripts', async ({ page }) => {
+    const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    expect(policy).toMatch(/script-src( 'sha256-[A-Za-z0-9+/=]+')+;/);
+    expect(policy).not.toMatch(/script-src[^;]*unsafe/);
+    const ran = await page.evaluate(() => {
+      const s = document.createElement('script');
+      s.textContent = 'window.injected = 1';
+      document.head.append(s);
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<img src="img/none.webp" onerror="window.injected = 2">',
+      );
+      return new Promise((r) => setTimeout(() => r(window.injected), 300));
+    });
+    expect(ran).toBeUndefined();
+    errors = [];
   });
 
   test('swiping the list changes the day', async ({ page }) => {
