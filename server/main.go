@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"container/list"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -47,8 +48,14 @@ const (
 	// Texts for programmes that start within this many hours; later ones load on tap.
 	detailHours = 3
 	nextRows    = 3
-	// Compressed answers kept in memory; the API is public, so the number is capped.
-	maxCached = 200
+	// Compressed answers kept in memory; the API is public, so their number and
+	// their size together are capped.
+	maxCached      = 200
+	maxCachedBytes = 32 << 20
+	// Answers built and compressed at the same time; further requests wait for
+	// a free place, at most buildWait.
+	maxBuilds = 2
+	buildWait = 5 * time.Second
 )
 
 // ---- Data ------------------------------------------------------------------
@@ -448,6 +455,12 @@ func route(s *store, path, rawQuery string, now int64) answer {
 	if ids == nil || hasDate && !validDate(date) {
 		return answer{status: 400}
 	}
+	if path != "/api/day" {
+		// Ids no channel has change nothing about the answer, so they are not
+		// part of its key either: otherwise each one would be a new answer to
+		// build and keep.
+		ids = s.pick(ids)
+	}
 	a := answer{status: 200, maxAge: r.maxAge, key: path + "?" + strings.Join(ids, ",")}
 	a.etag = strconv.Itoa(format) + "." + strconv.FormatInt(s.built, 10)
 	if r.hourly {
@@ -491,8 +504,9 @@ func compress(body []byte, enc string) []byte {
 	var b bytes.Buffer
 	switch enc {
 	case "br":
-		// Kept in the cache afterwards, so a higher quality pays off.
-		w := brotli.NewWriterLevel(&b, 9)
+		// Kept in the cache afterwards; 5 costs a fraction of the CPU time of
+		// the higher levels for a few percent more bytes.
+		w := brotli.NewWriterLevel(&b, 5)
 		w.Write(body)
 		w.Close()
 	case "gzip":
@@ -534,12 +548,14 @@ type handler struct {
 	pg      *page
 	// Answers only change with the build and the hour (both in the ETag), so the
 	// compressed body is kept per query and encoding; least recently used go first.
-	byKey map[string]*list.Element
-	lru   *list.List
+	byKey  map[string]*list.Element
+	lru    *list.List
+	size   int           // bytes of all bodies in the cache
+	builds chan struct{} // one place per answer being built
 }
 
 func newHandler(file, html string, clock func() int64) *handler {
-	return &handler{file: file, html: html, clock: clock, byKey: map[string]*list.Element{}, lru: list.New()}
+	return &handler{file: file, html: html, clock: clock, byKey: map[string]*list.Element{}, lru: list.New(), builds: make(chan struct{}, maxBuilds)}
 }
 
 func (h *handler) current() (*store, error) {
@@ -569,32 +585,53 @@ func (h *handler) current() (*store, error) {
 	return h.store, nil
 }
 
-func (h *handler) bodyOf(a answer, enc string) []byte {
-	k := enc + ":" + a.key
-	h.mu.Lock()
-	if el := h.byKey[k]; el != nil {
-		if c := el.Value.(*cached); c.etag == a.etag {
-			h.lru.MoveToFront(el)
-			h.mu.Unlock()
-			return c.body
-		}
-	}
-	h.mu.Unlock()
-	body := compress(a.body(), enc)
+func (h *handler) cachedBody(k, etag string) ([]byte, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if el := h.byKey[k]; el != nil {
+		if c := el.Value.(*cached); c.etag == etag {
+			h.lru.MoveToFront(el)
+			return c.body, true
+		}
+	}
+	return nil, false
+}
+
+// false: no place to build the answer came free in time, or the client left.
+func (h *handler) bodyOf(ctx context.Context, a answer, enc string) ([]byte, bool) {
+	k := enc + ":" + a.key
+	if body, ok := h.cachedBody(k, a.etag); ok {
+		return body, true
+	}
+	ctx, cancel := context.WithTimeout(ctx, buildWait)
+	defer cancel()
+	select {
+	case h.builds <- struct{}{}:
+	case <-ctx.Done():
+		return nil, false
+	}
+	defer func() { <-h.builds }()
+	// Another request may have built it while this one waited.
+	if body, ok := h.cachedBody(k, a.etag); ok {
+		return body, true
+	}
+	body := compress(a.body(), enc)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.size += len(body)
+	if el := h.byKey[k]; el != nil {
+		h.size -= len(el.Value.(*cached).body)
 		el.Value = &cached{k, a.etag, body}
 		h.lru.MoveToFront(el)
-		return body
+	} else {
+		h.byKey[k] = h.lru.PushFront(&cached{k, a.etag, body})
 	}
-	h.byKey[k] = h.lru.PushFront(&cached{k, a.etag, body})
-	if h.lru.Len() > maxCached {
-		old := h.lru.Back()
-		h.lru.Remove(old)
-		delete(h.byKey, old.Value.(*cached).key)
+	for h.lru.Len() > maxCached || h.size > maxCachedBytes {
+		old := h.lru.Remove(h.lru.Back()).(*cached)
+		delete(h.byKey, old.key)
+		h.size -= len(old.body)
 	}
-	return body
+	return body, true
 }
 
 func fail(w http.ResponseWriter, status int) {
@@ -740,7 +777,12 @@ func (h *handler) send(w http.ResponseWriter, r *http.Request, a answer, cache, 
 		w.WriteHeader(304)
 		return
 	}
-	body := h.bodyOf(a, enc)
+	body, ok := h.bodyOf(r.Context(), a, enc)
+	if !ok {
+		head.Del("ETag")
+		fail(w, 503)
+		return
+	}
 	if enc != "" {
 		head.Set("Content-Encoding", enc)
 	}

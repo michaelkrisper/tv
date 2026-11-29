@@ -50,7 +50,8 @@ npm run test:e2e                  # Playwright against dist/ (port 8081); build 
   line per item and schedule row. `server/main.go` reads it: one static Go binary
   (`net/http`, Brotli as its only dependency) that keeps the whole programme in memory,
   uses rows and details straight from the file's buffer and keeps compressed answers
-  per query. The server compiles it in `tv-build` when `server/` changed.
+  per query (keyed on the known channels only, capped by number and bytes, `maxBuilds`
+  built at a time). The server compiles it in `tv-build` when `server/` changed.
   `api/start?ch=` = everything the lists need for the selected channels (20:15 items,
   today's rows from the current hour), `api/details?ch=` = the texts, fetched once while
   idle, `api/day?ch=&date=` = one whole day on tap. Answers depend only on build, hour and
