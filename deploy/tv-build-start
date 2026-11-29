@@ -1,0 +1,9 @@
+#!/bin/sh
+# Forced command of the deploy key (GitHub deploy job, user tv): starts the
+# build as tv-build.service and waits for its result. Nothing from the
+# repository runs in the key's own session, only inside the unit's sandbox.
+set -eu
+# A build already under way (timer) may have fetched before the new tag
+# existed: let it finish, then build again.
+while [ "$(/usr/bin/systemctl is-active tv-build.service)" = activating ]; do /usr/bin/sleep 5; done
+exec /usr/bin/sudo -n /usr/bin/systemctl start tv-build.service

@@ -1,0 +1,4 @@
+# /etc/sudoers.d/tv-build
+# The deploy key's command (tv-build-start, user tv) may start the build unit
+# and nothing else.
+tv ALL=(root) NOPASSWD: /usr/bin/systemctl start tv-build.service

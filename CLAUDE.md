@@ -122,6 +122,9 @@ npm run test:e2e                  # Playwright against dist/ (port 8081); build 
 - Every change starts with a GitHub issue. Branch `<issue>-<slug>` from `main`,
   open a PR with `Closes #<issue>`. Never push to `main` directly.
 - PRs auto-merge (squash) once CI and the "Linked ticket" check pass; drafts are not merged.
+  Not Dependabot's npm and Go updates: their code runs in the server's build, so they are
+  merged by hand after a look (`automerge.yml`). `.npmrc` turns install scripts off.
+  Actions are pinned by commit SHA with the version as a comment.
 - Versions exist only as git tags `vX.Y.Z`. Every merge to `main` tags the next patch;
   never edit version numbers in files. Minor/major releases: Actions -> Release.
 - Merging to `main` deploys to https://tv.krisperapps.de/ automatically (Deploy
