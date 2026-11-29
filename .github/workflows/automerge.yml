@@ -5,6 +5,10 @@ name: Auto-merge
 # finishes last triggers the merge. Merges made with the GITHUB_TOKEN start no
 # push workflows, so the main workflow is started afterwards via
 # workflow_dispatch (it tags the new version and deploys).
+#
+# Not merged here: Dependabot's updates of npm packages and of the Go module.
+# Their code runs in the build on the own server, so a person reads the
+# changes and merges them by hand. Updates of actions stay automatic.
 
 on:
   workflow_run:
@@ -24,12 +28,14 @@ jobs:
   merge:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.conclusion == 'success' &&
+      !startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/') &&
+      !startsWith(github.event.workflow_run.head_branch, 'dependabot/go_modules/')
     runs-on: ubuntu-latest
     concurrency:
       group: automerge-${{ github.event.workflow_run.head_sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
       - run: python3 .github/scripts/release.py automerge

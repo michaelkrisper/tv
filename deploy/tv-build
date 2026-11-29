@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds the TV guide from the latest version tag and publishes it.
-# Started by tv-build.timer and, after a merge, by the GitHub deploy job.
+# Runs only as tv-build.service (sandboxed): started by tv-build.timer and,
+# after a merge, by the GitHub deploy job through tv-build-start.
 set -eu
+umask 022
 cd /srv/build/tv
 exec 9>.lock
 flock 9
@@ -11,7 +13,8 @@ git fetch -q --tags --prune origin main
 tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)
 git checkout -q --detach "$tag"
 if ! cmp -s package-lock.json ../lock.installed; then
-	npm ci --no-audit --no-fund --loglevel=error
+	# No install scripts of packages (also set in the repository's .npmrc).
+	npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
 	cp package-lock.json ../lock.installed
 fi
 # The build replaces the programme file of the API service in one step.

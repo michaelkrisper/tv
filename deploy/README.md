@@ -6,6 +6,8 @@ message. These files install it.
 | File                    | Installed as                                         |
 | ----------------------- | ---------------------------------------------------- |
 | `tv-build`              | `/usr/local/bin/tv-build` (replaces the current one) |
+| `tv-build-start`        | `/usr/local/bin/tv-build-start` (the deploy key's command) |
+| `tv-build.sudoers`      | `/etc/sudoers.d/tv-build`                            |
 | `tv-build-api.conf`     | `/etc/systemd/system/tv-build.service.d/api.conf`    |
 | `tv-api.socket`         | `/etc/systemd/system/tv-api.socket`                  |
 | `tv-api.service`        | `/etc/systemd/system/tv-api.service`                 |
@@ -13,7 +15,11 @@ message. These files install it.
 | `tv-api-deploy.service` | `/etc/systemd/system/tv-api-deploy.service`          |
 | `tv.caddy`              | `/etc/caddy/sites/tv.caddy` (replaces the current one) |
 
-How it fits together: `tv-build` (timer and deploy key, user `tv`) writes the
+How it fits together: `tv-build` runs only as `tv-build.service` (user `tv`,
+sandboxed), started by the timer and by the deploy key. The key's command is
+`tv-build-start`: it starts the unit through `sudo` (`tv-build.sudoers` allows
+exactly that) and waits for the result, so no code from the repository or its
+packages runs in the SSH session. `tv-build` writes the
 programme file `/srv/apps/tv/tv.tsv` in one step and compiles `server/` to
 `/srv/apps/tv/tv-api` when its source changed (needs Go: `apt install golang-go`).
 `tv-api.service` runs that binary on the unix socket `/run/tv-api.sock`
@@ -47,6 +53,25 @@ curl -sI --compressed 'https://tv.krisperapps.de/api/start?ch=orf1'
 
 The last command must answer `200` with `content-encoding`, `etag` and
 `cache-control: public, max-age=60`.
+
+## Deploy key
+
+`tv-build`, `tv-build-start`, `tv-build.sudoers` and `tv-build-api.conf` are
+installed by hand: after a change to one of them, in a root shell on the
+server (the build's checkout has the deployed version):
+
+```sh
+cd /srv/build/tv/repo/deploy
+install -m 755 tv-build tv-build-start /usr/local/bin/
+install -m 644 tv-build-api.conf /etc/systemd/system/tv-build.service.d/api.conf
+visudo -cf tv-build.sudoers && install -m 440 tv-build.sudoers /etc/sudoers.d/tv-build
+systemctl daemon-reload
+# The key may only run tv-build-start, and the build cannot change the file.
+sed -i 's|command="/usr/local/bin/tv-build"|command="/usr/local/bin/tv-build-start"|' /srv/build/tv/.ssh/authorized_keys
+chown -R root:tv /srv/build/tv/.ssh && chmod 750 /srv/build/tv/.ssh && chmod 640 /srv/build/tv/.ssh/authorized_keys
+chmod 755 /srv/apps/tv/tv-api
+sudo -u tv /usr/local/bin/tv-build-start && echo ok   # runs one build through the unit
+```
 
 ## Undo
 
