@@ -21,7 +21,7 @@ sandboxed), started by the timer and by the deploy key. The key's command is
 exactly that) and waits for the result, so no code from the repository or its
 packages runs in the SSH session. `tv-build` writes the
 programme file `/srv/apps/tv/tv.tsv` in one step and compiles `server/` to
-`/srv/apps/tv/tv-api` when its source changed (needs Go: `apt install golang-go`).
+`/srv/apps/tv/tv-api` when its source changed (needs Go from go.dev in `/usr/local/go`; Debian's is too old).
 `tv-api.service` runs that binary on the unix socket `/run/tv-api.sock`
 (`tv-api.socket`, only Caddy may connect), read-only and without network, and loads a
 new programme file by itself; the path unit restarts it only when its code changed. Caddy sends `/api/*` and the page (`/`,
@@ -35,7 +35,9 @@ In a root shell on the server, after the version containing these files was
 deployed (the build's checkout has them):
 
 ```sh
-apt install golang-go
+# Go: latest linux-amd64 tarball from https://go.dev/dl/, sha256 checked
+curl -fLO https://go.dev/dl/goX.Y.Z.linux-amd64.tar.gz
+tar -C /usr/local -xzf goX.Y.Z.linux-amd64.tar.gz
 cd /srv/build/tv/repo/deploy
 install -d -o tv -g tv -m 755 /srv/apps/tv
 install -m 755 tv-build /usr/local/bin/tv-build

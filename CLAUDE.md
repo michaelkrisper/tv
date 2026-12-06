@@ -10,7 +10,7 @@ Deploy workflow's "krisperapps.de" job starts that build after a merge.
 
 ## Commands
 
-Node 26 (`.nvmrc`); Go 1.24+ for the API service in `server/`.
+Node 26 (`.nvmrc`); Go 1.27+ for the API service in `server/` (server: `/usr/local/go`, not Debian's package).
 
 ```sh
 npm ci
