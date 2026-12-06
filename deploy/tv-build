@@ -21,7 +21,8 @@ fi
 APP_VERSION="$tag" TV_DATA=/srv/apps/tv/tv.tsv npm run --silent build
 # The API is one static binary, compiled here when its source changed.
 # tv-api-deploy.path restarts the service when .version is written.
-src=$(cat server/*.go server/go.mod server/go.sum | sha256sum)
+# The Go version is part of it: go-update installs a new Go, the next run rebuilds.
+src=$({ /usr/local/go/bin/go version; cat server/*.go server/go.mod server/go.sum; } | sha256sum)
 if [ "$src" != "$(cat ../api.built 2>/dev/null)" ] || [ ! -x /srv/apps/tv/tv-api ]; then
 	export GOCACHE=/srv/build/tv/go/cache GOMODCACHE=/srv/build/tv/go/mod GOPATH=/srv/build/tv/go
 	(cd server && CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath /usr/local/go/bin/go build -o /srv/apps/tv/tv-api.new .)

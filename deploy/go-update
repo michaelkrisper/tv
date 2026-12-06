@@ -1,0 +1,33 @@
+#!/bin/bash
+# Keeps /usr/local/go on the newest stable Go from go.dev (Debian's package
+# lags far behind). Runs as root from go-update.timer. The tv API embeds the
+# standard library, so a new Go only takes effect after the next tv-build,
+# which rebuilds the API because the Go version is part of its source hash.
+set -euo pipefail
+
+json=$(curl -fsS 'https://go.dev/dl/?mode=json')
+read -r version sha < <(python3 -c '
+import json, sys
+v = json.loads(sys.argv[1])[0]
+f = next(f for f in v["files"] if f["filename"] == v["version"] + ".linux-amd64.tar.gz")
+print(v["version"], f["sha256"])
+' "$json")
+
+current=$(head -n1 /usr/local/go/VERSION 2>/dev/null || true)
+[ "$current" = "$version" ] && exit 0
+
+work=$(mktemp -d /var/tmp/go-update.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL -o "$work/go.tar.gz" "https://go.dev/dl/$version.linux-amd64.tar.gz"
+echo "$sha  $work/go.tar.gz" | sha256sum -c --quiet
+tar -C "$work" -xzf "$work/go.tar.gz"
+[ "$("$work/go/bin/go" version | cut -d' ' -f3)" = "$version" ]
+
+# Swap in one step so a running build never sees a half-written tree.
+rm -rf /usr/local/go.old
+[ -d /usr/local/go ] && mv /usr/local/go /usr/local/go.old
+mv "$work/go" /usr/local/go
+rm -rf /usr/local/go.old
+echo "go ${current:-none} -> $version"
+
+systemctl start --no-block tv-build.service

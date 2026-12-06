@@ -14,6 +14,9 @@ message. These files install it.
 | `tv-api-deploy.path`    | `/etc/systemd/system/tv-api-deploy.path`             |
 | `tv-api-deploy.service` | `/etc/systemd/system/tv-api-deploy.service`          |
 | `tv.caddy`              | `/etc/caddy/sites/tv.caddy` (replaces the current one) |
+| `go-update`             | `/usr/local/bin/go-update`                           |
+| `go-update.service`     | `/etc/systemd/system/go-update.service`              |
+| `go-update.timer`       | `/etc/systemd/system/go-update.timer`                |
 
 How it fits together: `tv-build` runs only as `tv-build.service` (user `tv`,
 sandboxed), started by the timer and by the deploy key. The key's command is
@@ -35,10 +38,13 @@ In a root shell on the server, after the version containing these files was
 deployed (the build's checkout has them):
 
 ```sh
-# Go: latest linux-amd64 tarball from https://go.dev/dl/, sha256 checked
-curl -fLO https://go.dev/dl/goX.Y.Z.linux-amd64.tar.gz
-tar -C /usr/local -xzf goX.Y.Z.linux-amd64.tar.gz
 cd /srv/build/tv/repo/deploy
+# Go from go.dev in /usr/local/go, kept current by go-update.timer
+install -m 755 go-update /usr/local/bin/go-update
+install -m 644 go-update.service go-update.timer /etc/systemd/system/
+systemctl daemon-reload
+go-update                            # installs the newest Go now
+systemctl enable --now go-update.timer
 install -d -o tv -g tv -m 755 /srv/apps/tv
 install -m 755 tv-build /usr/local/bin/tv-build
 install -d /etc/systemd/system/tv-build.service.d

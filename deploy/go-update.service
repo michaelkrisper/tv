@@ -1,0 +1,11 @@
+# /etc/systemd/system/go-update.service
+[Unit]
+Description=Update Go in /usr/local/go from go.dev
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/go-update
+ProtectHome=yes
+PrivateTmp=yes
