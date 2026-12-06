@@ -24,7 +24,7 @@ APP_VERSION="$tag" TV_DATA=/srv/apps/tv/tv.tsv npm run --silent build
 src=$(cat server/*.go server/go.mod server/go.sum | sha256sum)
 if [ "$src" != "$(cat ../api.built 2>/dev/null)" ] || [ ! -x /srv/apps/tv/tv-api ]; then
 	export GOCACHE=/srv/build/tv/go/cache GOMODCACHE=/srv/build/tv/go/mod GOPATH=/srv/build/tv/go
-	(cd server && CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath go build -o /srv/apps/tv/tv-api.new .)
+	(cd server && CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath /usr/local/go/bin/go build -o /srv/apps/tv/tv-api.new .)
 	mv /srv/apps/tv/tv-api.new /srv/apps/tv/tv-api
 	echo "$src" > ../api.built
 	echo "$tag" > /srv/apps/tv/.version
